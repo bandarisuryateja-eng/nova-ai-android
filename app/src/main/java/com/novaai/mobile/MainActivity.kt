@@ -112,6 +112,15 @@ private fun NovaApp() {
         onDispose { voiceController.shutdown() }
     }
 
+    LaunchedEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            voiceMode = true
+            voiceController.start()
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     val database = remember { NovaDatabase.get(context) }
     val dao = remember { database.chatDao() }
     val modelFile = remember { File(modelPath) }
