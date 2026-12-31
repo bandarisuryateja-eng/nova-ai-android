@@ -3,7 +3,6 @@ package com.arm.aichat.internal
 import android.content.Context
 import android.util.Log
 import com.arm.aichat.InferenceEngine
-import com.arm.aichat.UnsupportedArchitectureException
 import com.arm.aichat.internal.InferenceEngineImpl.Companion.getInstance
 import dalvik.annotation.optimization.FastNative
 import kotlinx.coroutines.CancellationException
@@ -162,11 +161,18 @@ internal class InferenceEngineImpl private constructor(
                 }
 
                 Log.i(TAG, "Loading model... \n$pathToModel")
+                File(pathToModel).inputStream().use { input ->
+                    val magic = ByteArray(4)
+                    val read = input.read(magic)
+                    require(read == 4 && String(magic, Charsets.US_ASCII) == "GGUF") {
+                        "Downloaded file is not a valid GGUF model. Delete it and download again."
+                    }
+                }
                 _readyForSystemPrompt = false
                 _state.value = InferenceEngine.State.LoadingModel
                 load(pathToModel).let {
                     // TODO-han.yin: find a better way to pass other error codes
-                    if (it != 0) throw UnsupportedArchitectureException()
+                    if (it != 0) throw IOException("llama.cpp failed to load the GGUF model (native error $it). The GGUF header is valid; check native logs. Possible causes: corrupt model data or insufficient available memory.")
                 }
                 prepare().let {
                     if (it != 0) throw IOException("Failed to prepare resources")
