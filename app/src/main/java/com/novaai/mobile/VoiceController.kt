@@ -31,7 +31,15 @@ class VoiceController(
 
     override fun onInit(status: Int) {
         ttsReady = status == TextToSpeech.SUCCESS
-        if (ttsReady) tts?.language = Locale.getDefault()
+        if (ttsReady) {
+            tts?.language = Locale.getDefault()
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) { }
+                override fun onDone(utteranceId: String?) { handler.post { scheduleListen() } }
+                @Deprecated("Deprecated by Android")
+                override fun onError(utteranceId: String?) { handler.post { scheduleListen() } }
+            })
+        }
         if (!ttsReady) onStatus("Speech output is unavailable. Install a text-to-speech voice in Android settings.")
     }
 
