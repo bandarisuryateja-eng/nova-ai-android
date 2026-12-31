@@ -86,6 +86,14 @@ private fun NovaApp() {
     var conversationId by remember { mutableLongStateOf(0L) }
     var statusText by remember { mutableStateOf("Preparing local AI engine…") }
     var busy by remember { mutableStateOf(false) }
+    val database = remember { NovaDatabase.get(context) }
+    val dao = remember { database.chatDao() }
+    val modelFile = remember { File(modelPath) }
+    val modelExists = modelFile.exists() && modelFile.length() > 100_000_000L
+    val modelReady = engineState is InferenceEngine.State.ModelReady ||
+        engineState is InferenceEngine.State.Generating ||
+        engineState is InferenceEngine.State.ProcessingUserPrompt
+
     var voiceStatus by remember { mutableStateOf("Voice mode is off.") }
     var voiceMode by remember { mutableStateOf(false) }
     var pendingVoiceCommand by remember { mutableStateOf<String?>(null) }
@@ -121,13 +129,6 @@ private fun NovaApp() {
         }
     }
 
-    val database = remember { NovaDatabase.get(context) }
-    val dao = remember { database.chatDao() }
-    val modelFile = remember { File(modelPath) }
-    val modelExists = modelFile.exists() && modelFile.length() > 100_000_000L
-    val modelReady = engineState is InferenceEngine.State.ModelReady ||
-        engineState is InferenceEngine.State.Generating ||
-        engineState is InferenceEngine.State.ProcessingUserPrompt
 
     LaunchedEffect(Unit) {
         conversationId = withContext(Dispatchers.IO) {
