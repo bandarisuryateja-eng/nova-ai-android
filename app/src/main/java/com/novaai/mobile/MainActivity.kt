@@ -1,10 +1,14 @@
 package com.novaai.mobile
 
+import android.Manifest
 import android.app.DownloadManager
+import android.content.pm.PackageManager
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -17,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -81,6 +86,31 @@ private fun NovaApp() {
     var conversationId by remember { mutableLongStateOf(0L) }
     var statusText by remember { mutableStateOf("Preparing local AI engine…") }
     var busy by remember { mutableStateOf(false) }
+    var voiceStatus by remember { mutableStateOf("Voice mode is off.") }
+    var voiceMode by remember { mutableStateOf(false) }
+    var pendingVoiceCommand by remember { mutableStateOf<String?>(null) }
+    val voiceController = remember(context) {
+        VoiceController(context,
+            onCommand = { command ->
+                if (modelReady) pendingVoiceCommand = command
+                else voiceStatus = "Download and load the local model before giving commands."
+            },
+            onStatus = { voiceStatus = it })
+    }
+    val microphonePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            voiceMode = true
+            voiceController.start()
+        } else {
+            voiceMode = false
+            voiceStatus = "Microphone permission is required for voice control."
+        }
+    }
+    DisposableEffect(voiceController) {
+        onDispose { voiceController.shutdown() }
+    }
 
     val database = remember { NovaDatabase.get(context) }
     val dao = remember { database.chatDao() }
@@ -189,8 +219,8 @@ private fun NovaApp() {
         }
     }
 
-    fun sendMessage() {
-        val prompt = draft.trim()
+    fun sendMessage(voicePrompt: String? = null) {
+        val prompt = (voicePrompt ?: draft).trim()
         val localEngine = engine
         if (prompt.isEmpty() || localEngine == null || !modelReady || busy) return
         draft = ""
@@ -215,12 +245,34 @@ private fun NovaApp() {
                     dao.touchConversation(conversationId)
                 }
                 if (answer.isEmpty()) statusText = "The model returned no text. Try a shorter prompt."
+                else voiceController.speak(answer.toString())
             } catch (e: Exception) {
                 statusText = "Generation error: ${e.message ?: e.javaClass.simpleName}"
                 if (messages.isNotEmpty() && !messages.last().fromUser) messages[messages.lastIndex] = ChatMessage(statusText, false)
             } finally {
                 busy = false
             }
+        }
+    }
+
+    LaunchedEffect(pendingVoiceCommand) {
+        val command = pendingVoiceCommand
+        if (command != null) {
+            pendingVoiceCommand = null
+            sendMessage(command)
+        }
+    }
+
+    fun toggleVoiceMode() {
+        if (voiceMode) {
+            voiceController.stop()
+            voiceMode = false
+            voiceStatus = "Voice mode paused."
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            voiceMode = true
+            voiceController.start()
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -244,6 +296,18 @@ private fun NovaApp() {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).background(Bg).padding(horizontal = 18.dp)) {
             TopBar(modelReady)
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { toggleVoiceMode() }, colors = ButtonDefaults.buttonColors(
+                    containerColor = if (voiceMode) Color(0xFF245A49) else Panel,
+                    contentColor = if (voiceMode) Color(0xFF8BE6B7) else White
+                )) {
+                    Icon(if (voiceMode) Icons.Default.Mic else Icons.Default.MicNone, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (voiceMode) "Voice ON" else "Enable voice")
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(voiceStatus, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+            }
             if (selectedTab == 0) {
                 Text("Your private AI, on-device.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                 Text("Model setup", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp, bottom = 12.dp))
