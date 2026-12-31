@@ -85,6 +85,9 @@ internal class InferenceEngineImpl private constructor(
     private external fun load(modelPath: String): Int
 
     @FastNative
+    private external fun lastModelLoadLog(): String
+
+    @FastNative
     private external fun prepare(): Int
 
     @FastNative
@@ -172,7 +175,10 @@ internal class InferenceEngineImpl private constructor(
                 _state.value = InferenceEngine.State.LoadingModel
                 load(pathToModel).let {
                     // TODO-han.yin: find a better way to pass other error codes
-                    if (it != 0) throw IOException("llama.cpp failed to load the GGUF model (native error $it). The GGUF header is valid; check native logs. Possible causes: corrupt model data or insufficient available memory.")
+                    if (it != 0) {
+                        val nativeLog = lastModelLoadLog().takeLast(6000)
+                        throw IOException("llama.cpp failed to load the GGUF model (native error $it). Native diagnostics:\n$nativeLog")
+                    }
                 }
                 prepare().let {
                     if (it != 0) throw IOException("Failed to prepare resources")
