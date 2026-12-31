@@ -4,6 +4,7 @@
 #include <cmath>
 #include <string>
 #include <unistd.h>
+#include <mutex>
 #include <sampling.h>
 
 #include "logging.h"
@@ -38,12 +39,22 @@ static llama_context                    * g_context;
 static common_batch                       g_batch;
 static common_chat_templates_ptr          g_chat_templates;
 static common_sampler                   * g_sampler;
+static std::mutex g_model_log_mutex;
+static std::string g_model_load_log;
+
+static void nova_log_callback(enum ggml_log_level level, const char * text, void * user_data) {
+    if (text != nullptr) {
+        std::lock_guard<std::mutex> lock(g_model_log_mutex);
+        if (g_model_load_log.size() < 24000) g_model_load_log.append(text);
+    }
+    aichat_android_log_callback(level, text, user_data);
+}
 
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_arm_aichat_internal_InferenceEngineImpl_init(JNIEnv *env, jobject /*unused*/, jstring nativeLibDir) {
     // Set llama log handler to Android
-    llama_log_set(aichat_android_log_callback, nullptr);
+    llama_log_set(nova_log_callback, nullptr);
 
     // Loading all CPU backend variants
     const auto *path_to_backend = env->GetStringUTFChars(nativeLibDir, 0);
@@ -62,6 +73,10 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_load(JNIEnv *env, jobject, jstr
     llama_model_params model_params = llama_model_default_params();
 
     const auto *model_path = env->GetStringUTFChars(jmodel_path, 0);
+    {
+        std::lock_guard<std::mutex> lock(g_model_log_mutex);
+        g_model_load_log.clear();
+    }
     LOGd("%s: Loading model from: \n%s\n", __func__, model_path);
 
     auto *model = llama_model_load_from_file(model_path, model_params);
@@ -71,6 +86,13 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_load(JNIEnv *env, jobject, jstr
     }
     g_model = model;
     return 0;
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_arm_aichat_internal_InferenceEngineImpl_lastModelLoadLog(JNIEnv *env, jobject) {
+    std::lock_guard<std::mutex> lock(g_model_log_mutex);
+    return env->NewStringUTF(g_model_load_log.c_str());
 }
 
 static llama_context *init_context(llama_model *model, const int n_ctx = DEFAULT_CONTEXT_SIZE) {
