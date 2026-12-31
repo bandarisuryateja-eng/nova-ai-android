@@ -27,6 +27,7 @@ class VoiceController(
     private var tts: TextToSpeech? = TextToSpeech(appContext, this)
     private var active = false
     private var awaitingCommand = false
+    private var pausedForReply = false
     private var ttsReady = false
 
     override fun onInit(status: Int) {
@@ -35,7 +36,7 @@ class VoiceController(
             tts?.language = Locale.getDefault()
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) { }
-                override fun onDone(utteranceId: String?) { handler.post { scheduleListen() } }
+                override fun onDone(utteranceId: String?) { handler.post { pausedForReply = false; scheduleListen() } }
                 @Deprecated("Deprecated by Android")
                 override fun onError(utteranceId: String?) { handler.post { scheduleListen() } }
             })
@@ -52,6 +53,7 @@ class VoiceController(
             recognizer = SpeechRecognizer.createSpeechRecognizer(appContext).also { it.setRecognitionListener(listener) }
         }
         active = true
+        pausedForReply = false
         awaitingCommand = false
         onStatus("Say “Hey NOVA” to wake me.")
         listen()
@@ -59,6 +61,7 @@ class VoiceController(
 
     fun stop() {
         active = false
+        pausedForReply = false
         awaitingCommand = false
         handler.removeCallbacksAndMessages(null)
         recognizer?.cancel()
@@ -68,10 +71,12 @@ class VoiceController(
     fun speak(text: String) {
         if (!active || text.isBlank()) return
         recognizer?.cancel()
+        pausedForReply = true
         if (ttsReady) {
             tts?.speak(text.take(3500), TextToSpeech.QUEUE_FLUSH, null, "nova_reply")
         } else {
             onStatus("Speech output is still initializing.")
+            pausedForReply = false
             scheduleListen()
         }
     }
@@ -86,7 +91,7 @@ class VoiceController(
     }
 
     private fun listen() {
-        if (!active || tts?.isSpeaking == true) return
+        if (!active || pausedForReply || tts?.isSpeaking == true) return
         val service = recognizer ?: return
         try {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
